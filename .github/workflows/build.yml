@@ -74,7 +74,8 @@ jobs:
           {
             echo "## Changes${prev:+ since $prev}"
             echo
-            git log --no-merges --format='- %s' "${prev:+$prev..}$TAG"
+            # "--": tags like v2.3 are also folder names in this repo
+            git log --no-merges --format='- %s' "${prev:+$prev..}$TAG" --
           } > notes.md
           gh release create "$TAG" "dist/$APP_NAME.exe" --title "$TAG" \
             --notes-file notes.md --generate-notes
