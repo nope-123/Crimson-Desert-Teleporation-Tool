@@ -18,7 +18,7 @@ Features:
   Waypoint manager with community sharing
 """
 
-VERSION = "2.3-dev"
+VERSION = "2.3"
 
 import ctypes
 import ctypes.wintypes
