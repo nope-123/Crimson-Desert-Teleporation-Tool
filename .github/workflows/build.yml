@@ -1,0 +1,39 @@
+name: Build EXE
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      APP_DIR: v2.3
+      APP_NAME: CrimsonDesertTeleporter-v2.3
+    steps:
+      - uses: actions/checkout@v7
+      # Same Python as run_teleporter.bat installs.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Same installs and PyInstaller flags as build_exe.bat.
+      - name: Install dependencies
+        run: |
+          python -m pip install pymem pywebview --target pylibs --no-deps
+          python -m pip install bottle proxy_tools typing_extensions --target pylibs
+          python -m pip install pyinstaller
+      - name: Build
+        run: >
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin
+          --name $env:APP_NAME --icon $env:APP_DIR/teleporter.ico --paths pylibs
+          --collect-submodules pymem --collect-submodules webview
+          $env:APP_DIR/cd_teleporter.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_NAME }}-${{ github.sha }}
+          path: dist/${{ env.APP_NAME }}.exe
+          if-no-files-found: error
