@@ -39,6 +39,8 @@ set "NEED_INSTALL=0"
 if errorlevel 1 set "NEED_INSTALL=1"
 "%PYTHON%" -c "import webview" >nul 2>&1
 if errorlevel 1 set "NEED_INSTALL=1"
+"%PYTHON%" -c "import pythonnet" >nul 2>&1
+if errorlevel 1 set "NEED_INSTALL=1"
 
 if "%NEED_INSTALL%"=="1" (
     echo Installing missing dependencies to local folder...
@@ -56,7 +58,7 @@ if "%NEED_INSTALL%"=="1" (
     )
 
     "%PYTHON%" -m pip install pymem pywebview --target="%PY_LIBS%" --quiet --no-warn-script-location --no-deps
-    "%PYTHON%" -m pip install bottle proxy_tools typing_extensions --target="%PY_LIBS%" --quiet --no-warn-script-location
+    "%PYTHON%" -m pip install bottle proxy_tools typing_extensions pythonnet --target="%PY_LIBS%" --quiet --no-warn-script-location
     if errorlevel 1 (
         echo Failed to install dependencies.
         echo Python used: "%PYTHON%"

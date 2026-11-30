@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install pymem pywebview --target pylibs --no-deps
-          python -m pip install bottle proxy_tools typing_extensions --target pylibs
+          python -m pip install bottle proxy_tools typing_extensions pythonnet --target pylibs
           python -m pip install pyinstaller
       - name: Build
         run: >
@@ -32,6 +32,15 @@ jobs:
           --name $env:APP_NAME --icon $env:APP_DIR/teleporter.ico --paths pylibs
           --collect-submodules pymem --collect-submodules webview
           $env:APP_DIR/cd_teleporter.py
+      # The map window (pywebview on Windows) needs pythonnet and WebView2.
+      # A missing piece only shows up as a crash when the map is opened.
+      - name: Check the map window's runtime is in the exe
+        run: |
+          $list = pyi-archive_viewer -l -r "dist/$env:APP_NAME.exe" | Out-String
+          foreach ($need in 'Python.Runtime.dll', 'ClrLoader.dll', 'WebView2Loader.dll') {
+            if (-not $list.Contains($need)) { Write-Error "missing from exe: $need"; exit 1 }
+            "ok  $need"
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.APP_NAME }}-${{ github.sha }}
