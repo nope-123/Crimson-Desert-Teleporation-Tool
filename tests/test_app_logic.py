@@ -193,7 +193,7 @@ def test_v23_game_pid_falls_back_to_attach_pid():
     assert _focus_stub(True, fg_pid=77, game_pid=0, attach_pid=77) is True
 
 
-# ── Advanced tab scrolls with the mouse wheel (v2.3) ────────────────
+# ── Tabs scroll with the mouse wheel (v2.3) ─────────────────────────
 
 class _W:
     """Stand-in widget: Tk path name + widget class."""
@@ -207,24 +207,32 @@ class _W:
         return self.cls
 
 
-def test_v23_adv_wheel_scrolls_only_over_the_advanced_tab():
+def test_v23_tab_wheel_scrolls_the_tab_under_the_pointer():
     App = conftest.cdt23.TeleporterApp
     scrolled = []
-    canvas = _W(".nb.adv.!canvas", "Canvas")
-    canvas.yview_scroll = lambda n, what: scrolled.append(n)
+
+    def canvas(path):
+        c = _W(path, "Canvas")
+        c.yview_scroll = lambda n, what: scrolled.append((path, n))
+        return c
+
+    adv, local = canvas(".nb.adv.!canvas"), canvas(".nb.local.!canvas")
     under = {}
-    s = types.SimpleNamespace(_adv_canvas=canvas,
+    s = types.SimpleNamespace(_tab_canvases=[local, adv],
                               winfo_containing=lambda x, y: under["w"])
 
     def wheel(w, delta):
         under["w"] = w
-        App._on_adv_wheel(s, types.SimpleNamespace(x_root=0, y_root=0,
+        App._on_tab_wheel(s, types.SimpleNamespace(x_root=0, y_root=0,
                                                    delta=delta))
 
     wheel(_W(".nb.adv.!canvas.!frame.!frame.!checkbutton"), -120)  # down
-    wheel(canvas, 120)                                               # up
+    wheel(adv, 120)                                                  # up
+    wheel(_W(".nb.local.!canvas.!frame.!frame.!button"), -120)  # other tab
     wheel(_W(".nb.adv.!canvas.!frame.!spinbox", "TSpinbox"), -120)  # spins
+    wheel(_W(".nb.local.!canvas.!frame.!treeview", "Treeview"), -120)  # list
     wheel(_W(".nb.adv.!canvas2"), -120)          # same prefix, not inside
-    wheel(_W(".nb.local.!treeview", "Treeview"), -120)  # other tab
+    wheel(_W(".hdr.!label"), -120)               # outside the tabs
     wheel(None, -120)                            # pointer outside the app
-    assert scrolled == [3, -3]
+    assert scrolled == [(".nb.adv.!canvas", 3), (".nb.adv.!canvas", -3),
+                        (".nb.local.!canvas", 3)]

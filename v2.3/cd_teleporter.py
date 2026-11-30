@@ -2556,9 +2556,10 @@ class TeleporterApp(tk.Tk):
         # ── LOCAL tab ────────────────────────────────────────────────
         self.pan_local = ttk.Frame(self.notebook)
         self.notebook.add(self.pan_local, text="  Local Waypoints  ")
+        local_body = self._scrollable_tab(self.pan_local)
 
         # List + arrows (container for search + tree + arrows)
-        list_row = ttk.Frame(self.pan_local)
+        list_row = ttk.Frame(local_body)
         list_row.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
 
         # Left side: search + tree
@@ -2609,7 +2610,7 @@ class TeleporterApp(tk.Tk):
         self.local_tree.bind('<<TreeviewSelect>>', self._on_waypoint_selected)
 
         # Action buttons
-        btn_bar = ttk.Frame(self.pan_local)
+        btn_bar = ttk.Frame(local_body)
         btn_bar.pack(fill=tk.X, padx=8, pady=(6, 8))
         ttk.Button(btn_bar, text="Teleport", style='Action.TButton',
                    command=self._teleport_selected).pack(side=tk.LEFT, padx=(0, 4))
@@ -2631,8 +2632,9 @@ class TeleporterApp(tk.Tk):
         # ── SHARED tab ───────────────────────────────────────────────
         self.pan_shared = ttk.Frame(self.notebook)
         self.notebook.add(self.pan_shared, text="  Community Waypoints  ")
+        shared_body = self._scrollable_tab(self.pan_shared)
 
-        shared_list_row = ttk.Frame(self.pan_shared)
+        shared_list_row = ttk.Frame(shared_body)
         shared_list_row.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
 
         slf = ttk.Frame(shared_list_row)
@@ -2675,10 +2677,10 @@ class TeleporterApp(tk.Tk):
 
         self.shared_status_var = tk.StringVar(
             value="Click 'Refresh' to load community waypoints.")
-        ttk.Label(self.pan_shared, textvariable=self.shared_status_var,
+        ttk.Label(shared_body, textvariable=self.shared_status_var,
                   style='Dim.TLabel').pack(anchor='w', padx=8, pady=4)
 
-        sb = ttk.Frame(self.pan_shared)
+        sb = ttk.Frame(shared_body)
         sb.pack(fill=tk.X, padx=8, pady=(2, 8))
         ttk.Button(sb, text="Teleport", style='Action.TButton',
                    command=self._teleport_shared).pack(side=tk.LEFT, padx=(0, 4))
@@ -2694,24 +2696,7 @@ class TeleporterApp(tk.Tk):
         # ── ADVANCED tab ─────────────────────────────────────────────
         self.pan_advanced = ttk.Frame(self.notebook)
         self.notebook.add(self.pan_advanced, text="  Advanced  ")
-
-        # 2.3: the tab scrolls (scrollbar + mouse wheel, see _on_adv_wheel)
-        adv_canvas = tk.Canvas(self.pan_advanced, bg=self.BG,
-                               highlightthickness=0, yscrollincrement=20)
-        self._adv_canvas = adv_canvas
-        adv_scroll = ttk.Scrollbar(self.pan_advanced, orient=tk.VERTICAL,
-                                   command=adv_canvas.yview)
-        adv_canvas.configure(yscrollcommand=adv_scroll.set)
-        adv_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        adv_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        adv_body = ttk.Frame(adv_canvas)
-        adv_body_id = adv_canvas.create_window(0, 0, window=adv_body,
-                                               anchor='nw')
-        adv_body.bind('<Configure>', lambda e: adv_canvas.configure(
-            scrollregion=adv_canvas.bbox('all')))
-        adv_canvas.bind('<Configure>', lambda e: adv_canvas.itemconfigure(
-            adv_body_id, width=e.width))
-        self.bind_all('<MouseWheel>', self._on_adv_wheel, add='+')
+        adv_body = self._scrollable_tab(self.pan_advanced)
 
         adv_inner = ttk.Frame(adv_body, style='Card.TFrame')
         adv_inner.pack(fill=tk.X, padx=8, pady=8, ipady=8)
@@ -5012,18 +4997,54 @@ class TeleporterApp(tk.Tk):
             self._on_adv_toggle()
         self._save_adv_settings()
 
-    def _on_adv_wheel(self, e):
-        """Mouse wheel anywhere over the Advanced tab scrolls it. Spinboxes
-        keep the wheel (it changes their value); other tabs are untouched."""
+    def _scrollable_tab(self, tab):
+        """2.3: build a notebook tab inside a canvas so it scrolls when the
+        window is too short for it (scrollbar + mouse wheel). When it fits,
+        the content fills the tab (lists stretch) and the scrollbar hides.
+        Returns the frame to build the tab in."""
+        canvas = tk.Canvas(tab, bg=self.BG, highlightthickness=0,
+                           yscrollincrement=20)
+        bar = ttk.Scrollbar(tab, orient=tk.VERTICAL, command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        body = ttk.Frame(canvas)
+        body_id = canvas.create_window(0, 0, window=body, anchor='nw')
+
+        # ponytail: re-fits on resize only; content that grows later needs a
+        # resize to scroll. Tab contents are fixed after _build_ui.
+        def fit():
+            need, have = body.winfo_reqheight(), canvas.winfo_height()
+            h = max(need, have)
+            canvas.itemconfigure(body_id, width=canvas.winfo_width(), height=h)
+            canvas.configure(scrollregion=(0, 0, canvas.winfo_width(), h))
+            if need > have:
+                if not bar.winfo_manager():
+                    bar.pack(side=tk.RIGHT, fill=tk.Y, before=canvas)
+            else:
+                bar.pack_forget()
+
+        # after_idle: let the tab's own layout settle before measuring it
+        canvas.bind('<Configure>', lambda e: canvas.after_idle(fit))
+        if not hasattr(self, '_tab_canvases'):
+            self._tab_canvases = []
+            self.bind_all('<MouseWheel>', self._on_tab_wheel, add='+')
+        self._tab_canvases.append(canvas)
+        return body
+
+    def _on_tab_wheel(self, e):
+        """Mouse wheel over a scrollable tab scrolls it. Spinboxes (wheel
+        changes the value) and waypoint lists (scroll themselves) keep it."""
         try:
             w = self.winfo_containing(e.x_root, e.y_root)
         except KeyError:  # pointer on a Tk-internal widget (combobox popup)
             return
-        c = str(self._adv_canvas)
-        if (w is None or w.winfo_class() == 'TSpinbox'
-                or not (str(w) == c or str(w).startswith(c + '.'))):
+        if w is None or w.winfo_class() in ('TSpinbox', 'Treeview'):
             return
-        self._adv_canvas.yview_scroll(-3 if e.delta > 0 else 3, 'units')
+        path = str(w)
+        for c in self._tab_canvases:
+            if path == str(c) or path.startswith(str(c) + '.'):
+                c.yview_scroll(-3 if e.delta > 0 else 3, 'units')
+                return
 
     def _set_adv_height(self, value):
         """Set height from a preset button."""
