@@ -120,15 +120,119 @@ def test_teleport_to_map_without_marker_does_nothing(mod):
 
 # ── known bug ────────────────────────────────────────────────────────
 
-@pytest.mark.xfail(strict=True,
-                   reason="plan #7 / P5: F6 does nothing while Advanced is on "
-                          "(Advanced is on by default since 2.1.8)")
-def test_f6_saves_with_default_settings_instead_of_popup(mod):
-    s = stub(adv=True)               # Advanced default-on
+def _f6_stub(mod, adv):
+    s = stub(adv=adv)
     s._themed_askstring = lambda *a, **k: "spot"
     s.waypoints = types.SimpleNamespace(added=[],
                                         add=lambda *a: s.waypoints.added.append(a))
     s._refresh_local_list = lambda: None
+    s._save_current_pos = lambda: mod.TeleporterApp._save_current_pos(s)
     s.engine.map_dest = (1.0, 2.0, 3.0)
+    return s
+
+
+def test_f6_saves_with_default_settings_instead_of_popup(mod, request):
+    if mod.__name__ != "cdt23":
+        request.applymarker(pytest.mark.xfail(
+            strict=True, reason="plan #7 / decision 5c: F6 does nothing while "
+            "Advanced is on (default since 2.1.8); fixed in the v2.3 working copy"))
+    s = _f6_stub(mod, adv=True)      # Advanced default-on
     mod.TeleporterApp._save_map_marker(s)
     assert s.msgs == [] and s.waypoints.added
+
+
+def test_v23_f6_with_advanced_saves_current_position_not_marker():
+    s = _f6_stub(conftest.cdt23, adv=True)
+    s.engine.abs = (100.0, 250.0, -40.0)
+    s.engine.get_player_abs = lambda: s.engine.abs
+    conftest.cdt23.TeleporterApp._save_map_marker(s)
+    assert s.waypoints.added == [("spot", 100.0, 250.0, -40.0)]
+
+
+def test_v23_f6_without_advanced_still_saves_the_marker():
+    s = _f6_stub(conftest.cdt23, adv=False)
+    conftest.cdt23.TeleporterApp._save_map_marker(s)
+    assert s.waypoints.added == [("spot", 1.0, 2.0, 3.0)]
+
+
+# ── decision 5a: hotkeys only while the game is focused (v2.3) ──────
+
+def _focus_stub(focus_only, fg_pid, game_pid=4242, attach_pid=0):
+    s = types.SimpleNamespace(_hk_focus_only_var=Var(focus_only),
+                              _attach_pid=attach_pid,
+                              engine=types.SimpleNamespace(
+                                  pm=types.SimpleNamespace(process_id=game_pid)))
+    App = conftest.cdt23.TeleporterApp
+    s._foreground_pid = lambda: fg_pid
+    s._game_pid = lambda: App._game_pid(s)
+    return App._hotkeys_allowed_now(s)
+
+
+def test_v23_hotkeys_fire_when_game_focused():
+    assert _focus_stub(True, fg_pid=4242) is True
+
+
+def test_v23_hotkeys_fire_when_the_tool_itself_is_focused():
+    import os
+    assert _focus_stub(True, fg_pid=os.getpid()) is True
+
+
+def test_v23_hotkeys_blocked_when_another_app_is_focused():
+    assert _focus_stub(True, fg_pid=999) is False
+
+
+def test_v23_hotkeys_blocked_when_no_foreground_window():
+    assert _focus_stub(True, fg_pid=0) is False
+
+
+def test_v23_toggle_off_restores_global_hotkeys():
+    assert _focus_stub(False, fg_pid=999) is True
+
+
+def test_v23_game_pid_falls_back_to_attach_pid():
+    assert _focus_stub(True, fg_pid=77, game_pid=0, attach_pid=77) is True
+
+
+# ── Tabs scroll with the mouse wheel (v2.3) ─────────────────────────
+
+class _W:
+    """Stand-in widget: Tk path name + widget class."""
+    def __init__(self, path, cls="TFrame"):
+        self.path, self.cls = path, cls
+
+    def __str__(self):
+        return self.path
+
+    def winfo_class(self):
+        return self.cls
+
+
+def test_v23_tab_wheel_scrolls_the_tab_under_the_pointer():
+    App = conftest.cdt23.TeleporterApp
+    scrolled = []
+
+    def canvas(path):
+        c = _W(path, "Canvas")
+        c.yview_scroll = lambda n, what: scrolled.append((path, n))
+        return c
+
+    adv, local = canvas(".nb.adv.!canvas"), canvas(".nb.local.!canvas")
+    under = {}
+    s = types.SimpleNamespace(_tab_canvases=[local, adv],
+                              winfo_containing=lambda x, y: under["w"])
+
+    def wheel(w, delta):
+        under["w"] = w
+        App._on_tab_wheel(s, types.SimpleNamespace(x_root=0, y_root=0,
+                                                   delta=delta))
+
+    wheel(_W(".nb.adv.!canvas.!frame.!frame.!checkbutton"), -120)  # down
+    wheel(adv, 120)                                                  # up
+    wheel(_W(".nb.local.!canvas.!frame.!frame.!button"), -120)  # other tab
+    wheel(_W(".nb.adv.!canvas.!frame.!spinbox", "TSpinbox"), -120)  # spins
+    wheel(_W(".nb.local.!canvas.!frame.!treeview", "Treeview"), -120)  # list
+    wheel(_W(".nb.adv.!canvas2"), -120)          # same prefix, not inside
+    wheel(_W(".hdr.!label"), -120)               # outside the tabs
+    wheel(None, -120)                            # pointer outside the app
+    assert scrolled == [(".nb.adv.!canvas", 3), (".nb.adv.!canvas", -3),
+                        (".nb.local.!canvas", 3)]
