@@ -2695,7 +2695,25 @@ class TeleporterApp(tk.Tk):
         self.pan_advanced = ttk.Frame(self.notebook)
         self.notebook.add(self.pan_advanced, text="  Advanced  ")
 
-        adv_inner = ttk.Frame(self.pan_advanced, style='Card.TFrame')
+        # 2.3: the tab scrolls (scrollbar + mouse wheel, see _on_adv_wheel)
+        adv_canvas = tk.Canvas(self.pan_advanced, bg=self.BG,
+                               highlightthickness=0, yscrollincrement=20)
+        self._adv_canvas = adv_canvas
+        adv_scroll = ttk.Scrollbar(self.pan_advanced, orient=tk.VERTICAL,
+                                   command=adv_canvas.yview)
+        adv_canvas.configure(yscrollcommand=adv_scroll.set)
+        adv_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        adv_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        adv_body = ttk.Frame(adv_canvas)
+        adv_body_id = adv_canvas.create_window(0, 0, window=adv_body,
+                                               anchor='nw')
+        adv_body.bind('<Configure>', lambda e: adv_canvas.configure(
+            scrollregion=adv_canvas.bbox('all')))
+        adv_canvas.bind('<Configure>', lambda e: adv_canvas.itemconfigure(
+            adv_body_id, width=e.width))
+        self.bind_all('<MouseWheel>', self._on_adv_wheel, add='+')
+
+        adv_inner = ttk.Frame(adv_body, style='Card.TFrame')
         adv_inner.pack(fill=tk.X, padx=8, pady=8, ipady=8)
 
         # Enable Advanced Mode toggle
@@ -4993,6 +5011,19 @@ class TeleporterApp(tk.Tk):
             self._adv_enabled_var.set(True)
             self._on_adv_toggle()
         self._save_adv_settings()
+
+    def _on_adv_wheel(self, e):
+        """Mouse wheel anywhere over the Advanced tab scrolls it. Spinboxes
+        keep the wheel (it changes their value); other tabs are untouched."""
+        try:
+            w = self.winfo_containing(e.x_root, e.y_root)
+        except KeyError:  # pointer on a Tk-internal widget (combobox popup)
+            return
+        c = str(self._adv_canvas)
+        if (w is None or w.winfo_class() == 'TSpinbox'
+                or not (str(w) == c or str(w).startswith(c + '.'))):
+            return
+        self._adv_canvas.yview_scroll(-3 if e.delta > 0 else 3, 'units')
 
     def _set_adv_height(self, value):
         """Set height from a preset button."""
